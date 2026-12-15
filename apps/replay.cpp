@@ -1,29 +1,45 @@
 #include "chess/position.hpp"
 #include "nnue/evaluator.hpp"
 #include "nnue/position_features.hpp"
-
+#include "nnue/trainer.hpp"
 #include <array>
 #include <iostream>
 #include <span>
 #include <string_view>
 
-int main() {
+int main(int argc, char* argv[]) {
     using chess::Move;
     using chess::Piece;
 
-    nnue::Evaluator eval{};
-    constexpr std::array material{100, 320, 330, 500, 900, 0};
+    if (argc > 2) {
+        std::cerr << "Usage: nnue_replay [weights.nnue]\n";
+        return 1;
+    }
 
-    for (int color = 0; color < 2; ++color) {
-        for (int piece = 0; piece < 6; ++piece) {
-            for (int square = 0; square < 64; ++square) {
-                const int feature = nnue::feature_index(color, piece, square);
-                eval.weights[feature][color] = material[piece];
+    const bool trained = argc == 2;
+    nnue::Evaluator eval{};
+
+    if (trained) {
+        nnue::TrainingWeights weights{};
+        if (!nnue::load_weights(weights, argv[1])) {
+            std::cerr << "Could not load weights from " << argv[1] << '\n';
+            return 1;
+        }
+        nnue::quantize_weights(weights, eval);
+        } else {
+        constexpr std::array material{100, 320, 330, 500, 900, 0};
+
+        for (int color = 0; color < 2; ++color) {
+            for (int piece = 0; piece < 6; ++piece) {
+                for (int square = 0; square < 64; ++square) {
+                    const int f = nnue::feature_index(color, piece, square);
+                    eval.weights[f][color] = material[piece];
+                }
             }
         }
+        eval.output_weights[0] = 1;
+        eval.output_weights[1] = -1;
     }
-    eval.output_weights[0] = 1;
-    eval.output_weights[1] = -1;
 
     std::array<Piece, 64> board{};
     board[4]  = Piece::white_king;    // e1
@@ -56,21 +72,27 @@ int main() {
 
     for (const auto& step : game) {
         const auto undo = pos.make_move(step.move);
-        nnue::apply_changes(eval, acc, undo.changes,
-                            nnue::UpdateDirection::forward);
+        nnue::apply_changes(eval, acc, undo.changes,nnue::UpdateDirection::forward);
+        
 
-        if (acc != refresh_from_board()) {
+        const auto refreshed = refresh_from_board();
+
+        if (acc != refreshed) {
             std::cerr << "Accumulator mismatch after " << step.label << '\n';
             return 1;
         }
 
-        const auto score = eval.score(acc);
-        if (score != step.expected_score) {
-            std::cerr << step.label << ": expected " << step.expected_score
-                      << " cp, got " << score << " cp\n";
-            return 1;
-        }
+        const auto raw_score = eval.score(acc);
 
-        std::cout << step.label << "  " << score << " cp\n";
+        if (trained) {
+            const double score_cp = 100.0 * raw_score / nnue::output_scale;
+            std::cout << step.label << "  " << score_cp << " cp\n";
+        } else {
+            if (raw_score != step.expected_score) {
+                std::cerr << "Material score mismatch after " << step.label << '\n';
+                return 1;
+            }
+            std::cout << step.label << "  " << raw_score << " cp\n";
+        }
     }
 }

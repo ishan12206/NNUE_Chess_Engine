@@ -1,5 +1,5 @@
 #include "chess/position.hpp"
-
+#include "chess/fen.hpp"
 #include <array>
 
 int main() {
@@ -107,6 +107,18 @@ int main() {
                 }
             }
     }
+    const auto parsed = chess::parse_piece_placement("4k3/5p2/8/8/8/8/8/4K1N1");
+    if (!parsed ||
+        parsed->piece_at(60) != chess::Piece::black_king ||
+        parsed->piece_at(53) != chess::Piece::black_pawn ||
+        parsed->piece_at(4)  != chess::Piece::white_king ||
+        parsed->piece_at(6)  != chess::Piece::white_knight) {
+        return 1;
+    }
+
+    if (chess::parse_piece_placement("8p/8/8/8/8/8/8/8")) return 1;  // Piece past h8
+    if (chess::parse_piece_placement("7/8/8/8/8/8/8/8")) return 1;   // Short first rank
+    if (chess::parse_piece_placement("8/8/8/8/8/8/8/8/8")) return 1; // Ninth rank
 
     return 0;
 
